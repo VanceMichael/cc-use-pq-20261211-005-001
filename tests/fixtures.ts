@@ -1,6 +1,6 @@
 import { sealDigest } from '../grading/policy.js';
 import { encodeFrame, TapeDecoder, type FrameOutcome } from '../wire/framing.js';
-import type { OpenRecord, SampleRecord, SealRecord, TapeRecord, Version } from '../wire/record.js';
+import type { IntervalRecord, OpenRecord, SampleRecord, SealRecord, TapeRecord, Version } from '../wire/record.js';
 
 export function makeLot(lot = 'CITRUS-06', station = 'LINE-02', precise = false) {
   const open: OpenRecord = { station, lot, kind: 'open', seq: 0, plan: 'fresh', expected: 3 };
@@ -32,4 +32,25 @@ export function scan(tape: Buffer, chunk = tape.length || 1): FrameOutcome[] {
     events.push(tail);
   }
   return events;
+}
+
+export function makeIntervalLot(lot = 'INTERVAL-01', station = 'LINE-04') {
+  const open: OpenRecord = { station, lot, kind: 'open', seq: 0, plan: 'fresh', expected: 3 };
+  const sample = (seq: number, massMg: number, sugarMilli: number, color: number): SampleRecord => (
+    { station, lot, kind: 'sample', seq, massMg, sugarMilli, color }
+  );
+  const interval = (seq: number, massMinMg: number, massMaxMg: number,
+    sugarMinMilli: number, sugarMaxMilli: number, color: number): IntervalRecord => (
+    { station, lot, kind: 'interval', seq, massMinMg, massMaxMg, sugarMinMilli, sugarMaxMilli, color }
+  );
+  const measurements = [
+    interval(1, 90_000, 92_000, 12_000, 12_400, 3),
+    interval(2, 60_000, 70_000, 9_500, 10_500, 2),
+    interval(3, 40_000, 50_000, 7_000, 8_000, 1),
+  ] as const;
+  const seal: SealRecord = { station, lot, kind: 'seal', seq: 4, count: 3,
+    digest: sealDigest(open, measurements) };
+  const records = [open, ...measurements, seal];
+  return { open, samples: [sample(1, 90_000, 12_000, 3), sample(2, 65_000, 10_000, 2),
+    sample(3, 44_000, 8_000, 3)], measurements, seal, records };
 }

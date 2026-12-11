@@ -78,7 +78,7 @@ test('精确批次只能转新版，新增证据冲突即时阻断两个版本�
   assert.equal((await upload(port, tape(records))).status, 201);
   const tooPrecise = await call(port, `${base}/tape?version=1`);
   assert.equal(tooPrecise.status, 422);
-  assert.deepEqual(tooPrecise.json(), { error: 'precision-loss', details: { sequences: [1] } });
+  assert.deepEqual(tooPrecise.json(), { error: 'precision-loss', details: { sequences: [1], version: 1 } });
   const exact = await call(port, `${base}/tape?version=2`);
   assert.equal(exact.status, 200);
   assert.deepEqual(exact.body, tape(records));

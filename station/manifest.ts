@@ -5,6 +5,8 @@ import {
   isIdentifier,
   isRepresentable,
   MAX_SAMPLES,
+  type IntervalRecord,
+  type MeasurementRecord,
   type OpenRecord,
   type SampleRecord,
   type SealRecord,
@@ -45,10 +47,76 @@ function number(value: unknown, field: string): number {
   return value;
 }
 
+const POINT_FIELDS = ['massMg', 'sugarMilli', 'color'] as const;
+const INTERVAL_FIELDS = ['massMinMg', 'massMaxMg', 'sugarMinMilli', 'sugarMaxMilli', 'color'] as const;
+
+function intervalNumber(interval: Record<string, unknown>, name: string, field: string): number {
+  return number(interval[name], `${field}.${name}`);
+}
+
 export type Manifest = {
   open: OpenRecord;
-  samples: SampleRecord[];
+  measurements: MeasurementRecord[];
 };
+
+function measurement(
+  entry: unknown,
+  field: string,
+  station: string,
+  lot: string,
+  seq: number,
+): MeasurementRecord {
+  if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+    throw new ManifestError(field, '须为对象');
+  }
+  const data = entry as Record<string, unknown>;
+  const keys = Object.keys(data);
+  const isPoint = keys.some(key => key === 'massMg' || key === 'sugarMilli');
+  const isInterval = keys.some(key => key === 'massMinMg' || key === 'massMaxMg' ||
+    key === 'sugarMinMilli' || key === 'sugarMaxMilli');
+  if (!isPoint && !isInterval) {
+    throw new ManifestError(field, '须为点值或区间测量');
+  }
+  if (isPoint && !isInterval) {
+    const point = object(entry, field, POINT_FIELDS);
+    const record: SampleRecord = {
+      station,
+      lot,
+      kind: 'sample',
+      seq,
+      massMg: number(point.massMg, `${field}.massMg`),
+      sugarMilli: number(point.sugarMilli, `${field}.sugarMilli`),
+      color: number(point.color, `${field}.color`),
+    };
+    try {
+      assertRecord(record);
+    } catch {
+      throw new ManifestError(field, '重量、糖度或色级超出协议范围');
+    }
+    return record;
+  }
+  if (isPoint) {
+    throw new ManifestError(field, '不能同时给出点值和区间字段');
+  }
+  const interval = object(entry, field, INTERVAL_FIELDS);
+  const record: IntervalRecord = {
+    station,
+    lot,
+    kind: 'interval',
+    seq,
+    massMinMg: intervalNumber(interval, 'massMinMg', field),
+    massMaxMg: intervalNumber(interval, 'massMaxMg', field),
+    sugarMinMilli: intervalNumber(interval, 'sugarMinMilli', field),
+    sugarMaxMilli: intervalNumber(interval, 'sugarMaxMilli', field),
+    color: intervalNumber(interval, 'color', field),
+  };
+  try {
+    assertRecord(record);
+  } catch {
+    throw new ManifestError(field, '重量、糖度、色级或上下界超出协议范围');
+  }
+  return record;
+}
 
 export function readManifest(bytes: Buffer): Manifest {
   if (bytes.length === 0 || bytes.length > MAX_MANIFEST_BYTES) {
@@ -78,33 +146,18 @@ export function readManifest(bytes: Buffer): Manifest {
     plan: data.plan,
     expected: data.samples.length,
   };
-  const samples = data.samples.map((entry: unknown, index): SampleRecord => {
-    const field = `samples[${index}]`;
-    const sample = object(entry, field, ['massMg', 'sugarMilli', 'color']);
-    const record: SampleRecord = {
-      station,
-      lot,
-      kind: 'sample',
-      seq: index + 1,
-      massMg: number(sample.massMg, `${field}.massMg`),
-      sugarMilli: number(sample.sugarMilli, `${field}.sugarMilli`),
-      color: number(sample.color, `${field}.color`),
-    };
-    try {
-      assertRecord(record);
-    } catch {
-      throw new ManifestError(field, '重量、糖度或色级超出协议范围');
-    }
-    return record;
+  const measurements = data.samples.map((entry: unknown, index): MeasurementRecord => {
+    return measurement(entry, `samples[${index}]`, station, lot, index + 1);
   });
-  return { open, samples };
+  return { open, measurements };
 }
 
 export function packManifest(manifest: Manifest, version: Version): { tape: Buffer; seal: SealRecord } {
-  const { open, samples } = manifest;
-  const impossible = samples.find(sample => !isRepresentable(sample, version));
+  const { open, measurements } = manifest;
+  const impossible = measurements.find(measurement => !isRepresentable(measurement, version));
   if (impossible) {
-    throw new ManifestError(`samples[${impossible.seq - 1}]`, '旧版无法保留该记录的精度');
+    throw new ManifestError(`samples[${impossible.seq - 1}]`,
+      version === 3 ? '协议无法保留该记录' : '旧版无法保留该记录的精度');
   }
   const seal: SealRecord = {
     station: open.station,
@@ -112,8 +165,9 @@ export function packManifest(manifest: Manifest, version: Version): { tape: Buff
     kind: 'seal',
     seq: open.expected + 1,
     count: open.expected,
-    digest: sealDigest(open, samples),
+    digest: sealDigest(open, measurements),
   };
-  const frames = [open, ...samples, seal].map(record => encodeFrame(record, version));
+  const frames = [open as MeasurementRecord | OpenRecord, ...measurements, seal]
+    .map(record => encodeFrame(record, version));
   return { tape: Buffer.concat(frames), seal };
 }

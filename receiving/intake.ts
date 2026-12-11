@@ -249,9 +249,19 @@ export class Intake {
       if (!review.verified) {
         throw new IntakeError('lot-not-verified', 409, review.view);
       }
-      const result = buildExport(review.verified, version);
+      const verified = review.verified;
+      // 旧线只接受经独立点值封签证实、能按所请求版本精确表达的点值。
+      if (version !== 3 && (!verified.samples || !verified.pointSeal)) {
+        throw new IntakeError('points-unavailable', 422, {
+          sequences: verified.missingPoints, version,
+        });
+      }
+      const projection = version === 3
+        ? { open: verified.open, measurements: verified.measurements, seal: verified.seal }
+        : { open: verified.open, measurements: verified.samples!, seal: verified.pointSeal! };
+      const result = buildExport(projection, version);
       if (!result.ok) {
-        throw new IntakeError('precision-loss', 422, { sequences: result.sequences });
+        throw new IntakeError('precision-loss', 422, { sequences: result.sequences, version });
       }
       return result.export;
     });

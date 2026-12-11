@@ -9,7 +9,7 @@ async function main(args: string[]): Promise<void> {
   if (command === 'pack' && input && output && rawVersion && args.length === 4) {
     const version = Number(rawVersion);
     if (!isVersion(version) || rawVersion !== String(version)) {
-      throw new Error('协议版本应为 1 或 2');
+      throw new Error('协议版本应为 1、2 或 3');
     }
     const manifest = readManifest(await readBounded(input, MAX_MANIFEST_BYTES));
     const result = packManifest(manifest, version);
@@ -26,7 +26,7 @@ async function main(args: string[]): Promise<void> {
     console.log(JSON.stringify(verifyTape(await readBounded(input, MAX_UPLOAD_BYTES))));
     return;
   }
-  throw new Error('用法：station pack 清单.json 输出文件.tape 1|2，或 station verify 已封签文件.tape');
+  throw new Error('用法：station pack 清单.json 输出文件.tape 1|2|3，或 station verify 已封签文件.tape');
 }
 
 main(process.argv.slice(2)).catch(error => {

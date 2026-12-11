@@ -76,7 +76,7 @@ test('精度无损转换覆盖旧版最大值及新版最小刻度', () => {
   assert.deepEqual(decodeSegment(encodeFrame(fine, 2).subarray(0, -1)).record, fine);
   assert.throws(() => encodeFrame(fine, 1), { code: 'precision-loss' });
   assert.throws(() => encodeFrame({ ...record, sugarMilli: 12_001 }, 1), { code: 'precision-loss' });
-  assert.throws(() => encodeFrame(record, 3 as Version), { code: 'version' });
+  assert.throws(() => encodeFrame(record, 4 as Version), { code: 'version' });
 });
 
 test('零与转义字节跨块，空分隔符保持物理偏移', () => {
@@ -118,7 +118,7 @@ test('校验和正确仍会筛掉协议不支持的帧及非法字段', () => {
   const header = [0xc7, 1, 1, 0, 0, 1, 1, 65, 66];
   const cases: { bytes: number[]; code: string }[] = [
     { bytes: [1, ...header.slice(1), 1, 0, 1], code: 'marker' },
-    { bytes: [0xc7, 3, ...header.slice(2), 1, 0, 1], code: 'version' },
+    { bytes: [0xc7, 4, ...header.slice(2), 1, 0, 1], code: 'version' },
     { bytes: [0xc7, 1, 99, ...header.slice(3), 1, 0, 1], code: 'record-kind' },
     { bytes: [...header, 1, 0], code: 'body-length' },
     { bytes: [...header, 7, 0, 1], code: 'plan' },

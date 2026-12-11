@@ -1,6 +1,7 @@
 import { crc32 } from 'node:zlib';
 import {
   assertRecord,
+  internIdentifier,
   isIdentifier,
   isRepresentable,
   isVersion,
@@ -21,6 +22,8 @@ export const MAX_SEGMENT = 2 * MAX_PACKED;
 const OPEN = 1;
 const SAMPLE = 2;
 const SEAL = 3;
+const INTERVAL = 4;
+const INTERVAL_BODY = 13;
 
 export type DecodedRecord = { record: TapeRecord; version: Version };
 export type Span = { start: number; end: number };
@@ -49,6 +52,18 @@ function bodyOf(record: TapeRecord, version: Version): { kind: number; bytes: Bu
       bytes.writeUInt16BE(record.sugarMilli, 4);
       bytes[6] = record.color;
       return { kind: SAMPLE, bytes };
+    }
+    case 'interval': {
+      if (version !== 3) {
+        throw new RecordError('precision-loss');
+      }
+      const bytes = Buffer.alloc(INTERVAL_BODY);
+      bytes.writeUInt32BE(record.massMinMg, 0);
+      bytes.writeUInt32BE(record.massMaxMg, 4);
+      bytes.writeUInt16BE(record.sugarMinMilli, 8);
+      bytes.writeUInt16BE(record.sugarMaxMilli, 10);
+      bytes[12] = record.color;
+      return { kind: INTERVAL, bytes };
     }
     case 'seal': {
       const bytes = Buffer.alloc(MAX_BODY);
@@ -123,7 +138,7 @@ function identifierAt(packed: Buffer, start: number, end: number): string {
   if (!isIdentifier(value)) {
     throw new RecordError('identifier');
   }
-  return value;
+  return internIdentifier(value);
 }
 
 function readRecord(content: Buffer, version: Version): TapeRecord {
@@ -156,7 +171,7 @@ function readRecord(content: Buffer, version: Version): TapeRecord {
         massMg: body.readUInt16BE(0) * 1000, sugarMilli: body.readUInt16BE(2) * 100,
         color: body.readUInt8(4) };
     }
-    if (version === 2 && body.length === 7) {
+    if ((version === 2 || version === 3) && body.length === 7) {
       return { station, lot, kind: 'sample', seq,
         massMg: body.readUInt32BE(0), sugarMilli: body.readUInt16BE(4), color: body.readUInt8(6) };
     }
@@ -165,7 +180,16 @@ function readRecord(content: Buffer, version: Version): TapeRecord {
     return { station, lot, kind: 'seal', seq,
       count: body.readUInt16BE(0), digest: body.toString('hex', 2) };
   }
-  throw new RecordError(kind === OPEN || kind === SAMPLE || kind === SEAL ? 'body-length' : 'record-kind');
+  if (kind === INTERVAL && version === 3 && body.length === INTERVAL_BODY) {
+    return { station, lot, kind: 'interval', seq,
+      massMinMg: body.readUInt32BE(0),
+      massMaxMg: body.readUInt32BE(4),
+      sugarMinMilli: body.readUInt16BE(8),
+      sugarMaxMilli: body.readUInt16BE(10),
+      color: body.readUInt8(12) };
+  }
+  throw new RecordError(kind === OPEN || kind === SAMPLE || kind === SEAL || kind === INTERVAL
+    ? 'body-length' : 'record-kind');
 }
 
 export function decodeSegment(segment: Buffer): DecodedRecord {

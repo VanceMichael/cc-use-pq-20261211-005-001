@@ -169,7 +169,7 @@ async function route(intake: Intake, request: IncomingMessage, response: ServerR
   if (resource === 'lots' && action === 'tape' && parts.length === 4) {
     allowed(request, response, 'GET');
     const query = queries(url, ['version']);
-    const version = integer(query.get('version'), 'version', 1, 2);
+    const version = integer(query.get('version'), 'version', 1, 3);
     if (!isVersion(version)) {
       throw new IntakeError('version', 400);
     }
